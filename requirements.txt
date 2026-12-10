@@ -4,3 +4,4 @@ qrcode[pil]>=8,<9
 httpx[socks]>=0.27,<1
 keyring>=25,<26; sys_platform == "darwin"
 av>=16,<18
+cryptography>=42; sys_platform == "linux"

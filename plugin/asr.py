@@ -37,6 +37,14 @@ async def download(payload, target):
         raise core.BiliError("该分P没有可访问的普通 DASH 音轨。")
     async with httpx.AsyncClient(headers=core.HEADERS, timeout=30) as client:
         async with client.stream("GET", url) as response:
+            if response.status_code == 567 and 'text/html' in response.headers.get('content-type', ''):
+                sample = bytearray()
+                async for chunk in response.aiter_bytes(2048):
+                    sample.extend(chunk)
+                    if len(sample) >= 16384:
+                        break
+                if '请求已被站点的安全策略拦截'.encode() in sample and b'EdgeOne' in sample:
+                    raise core.BiliError('B 站音频 CDN HTTP 567：EdgeOne 返回站点安全策略拦截页，未取得音频。')
             response.raise_for_status()
             with target.open("wb") as f:
                 async for chunk in response.aiter_bytes():

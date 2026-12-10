@@ -3,6 +3,7 @@
 Login flow adapted from Yuuyuko-uu/dsh-bili-subagent lib/login.mjs (MIT).
 No DSH files or browser profiles are inspected. No posting APIs are exposed.
 """
+from contextvars import ContextVar
 import asyncio
 import hashlib
 import html
@@ -35,15 +36,24 @@ class BiliError(Exception):
     pass
 
 
+# Isolated Sites jobs supply their account in process memory.
+session_override = ContextVar("session_override", default=None)
+
+
+def account_data():
+    override = session_override.get()
+    return override if override is not None else load_private("credential.dpapi")
+
+
 def credential(required=False):
-    data = load_private("credential.dpapi")
+    data = account_data()
     if required and (not data or not data.get("sessdata")):
         raise BiliError("尚未登录，请先用指定账号扫码授权。")
     return Credential(**data) if data else None
 
 
 def cookie_header():
-    d = load_private("credential.dpapi") or {}
+    d = account_data() or {}
     mapping = {"sessdata": "SESSDATA", "bili_jct": "bili_jct", "buvid3": "buvid3", "dedeuserid": "DedeUserID"}
     return "; ".join(f"{v}={d[k]}" for k, v in mapping.items() if d.get(k))
 
@@ -244,7 +254,7 @@ async def subtitles(bvid, page=1, start=0.0, end=None, offset=0, limit=100, lang
     return result
 
 
-async def comments(bvid, limit=20, page=1, order="like"):
+async def comments(bvid, limit=20, page=1, order="like", root_id=None):
     if not 1 <= limit <= 20:
         raise BiliError("limit 必须为 1–20。")
     if not 1 <= page <= 100 or order not in ("like", "time"):
@@ -253,10 +263,22 @@ async def comments(bvid, limit=20, page=1, order="like"):
     cred = credential(required=page > 1)
     v = video.Video(bvid=bvid, credential=cred)
     info = await v.get_info()
-    raw = await comment.get_comments(oid=info["aid"], type_=comment.CommentResourceType.VIDEO,
-                                     page_index=page, order=comment.OrderType[order.upper()], credential=cred)
-    return {"bvid": bvid, "page": page, "order": order, "items": [{"author": (r.get("member") or {}).get("uname"),
-             "content": (r.get("content") or {}).get("message"), "likes": r.get("like")} for r in (raw.get("replies") or [])[:limit]], "note": DISCLAIMER}
+    resource = comment.CommentResourceType.VIDEO
+    if root_id is None:
+        raw = await comment.get_comments(oid=info["aid"], type_=resource, page_index=page,
+                                         order=comment.OrderType[order.upper()], credential=cred)
+    else:
+        if not re.fullmatch(r"[1-9][0-9]{0,19}", str(root_id)):
+            raise BiliError("root_id 必须是顶层评论的正整数 ID。")
+        thread = comment.Comment(info["aid"], resource, int(root_id), credential=cred)
+        raw = await thread.get_sub_comments(page_index=page, page_size=20)
+    items = [{
+        "id": str(r["rpid"]), "author": (r.get("member") or {}).get("uname"),
+        "content": (r.get("content") or {}).get("message"), "likes": r.get("like"),
+        "reply_count": r.get("rcount", 0),
+    } for r in (raw.get("replies") or [])[:limit]]
+    return {"bvid": bvid, "page": page, "order": order if root_id is None else None,
+            "root_id": root_id, "items": items, "note": DISCLAIMER}
 
 
 async def search_videos(keyword, page=1):

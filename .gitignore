@@ -5,3 +5,9 @@ plugin/.mcp.json
 *.log
 *.dpapi
 state/
+
+sites/.openai/hosting.json
+sites/dist/
+*.tar.gz
+.env
+.env.*
