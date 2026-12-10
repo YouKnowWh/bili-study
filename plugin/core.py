@@ -244,7 +244,7 @@ async def subtitles(bvid, page=1, start=0.0, end=None, offset=0, limit=100, lang
     return result
 
 
-async def comments(bvid, limit=20, page=1, order="like"):
+async def comments(bvid, limit=20, page=1, order="like", root_id=None):
     if not 1 <= limit <= 20:
         raise BiliError("limit 必须为 1–20。")
     if not 1 <= page <= 100 or order not in ("like", "time"):
@@ -253,10 +253,22 @@ async def comments(bvid, limit=20, page=1, order="like"):
     cred = credential(required=page > 1)
     v = video.Video(bvid=bvid, credential=cred)
     info = await v.get_info()
-    raw = await comment.get_comments(oid=info["aid"], type_=comment.CommentResourceType.VIDEO,
-                                     page_index=page, order=comment.OrderType[order.upper()], credential=cred)
-    return {"bvid": bvid, "page": page, "order": order, "items": [{"author": (r.get("member") or {}).get("uname"),
-             "content": (r.get("content") or {}).get("message"), "likes": r.get("like")} for r in (raw.get("replies") or [])[:limit]], "note": DISCLAIMER}
+    resource = comment.CommentResourceType.VIDEO
+    if root_id is None:
+        raw = await comment.get_comments(oid=info["aid"], type_=resource, page_index=page,
+                                         order=comment.OrderType[order.upper()], credential=cred)
+    else:
+        if not re.fullmatch(r"[1-9][0-9]{0,19}", str(root_id)):
+            raise BiliError("root_id 必须是顶层评论的正整数 ID。")
+        thread = comment.Comment(info["aid"], resource, int(root_id), credential=cred)
+        raw = await thread.get_sub_comments(page_index=page, page_size=20)
+    items = [{
+        "id": str(r["rpid"]), "author": (r.get("member") or {}).get("uname"),
+        "content": (r.get("content") or {}).get("message"), "likes": r.get("like"),
+        "reply_count": r.get("rcount", 0),
+    } for r in (raw.get("replies") or [])[:limit]]
+    return {"bvid": bvid, "page": page, "order": order if root_id is None else None,
+            "root_id": root_id, "items": items, "note": DISCLAIMER}
 
 
 async def search_videos(keyword, page=1):

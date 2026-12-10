@@ -21,6 +21,17 @@ class Extensions(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(fetch.call_args.kwargs["order"], core.comment.OrderType[order.upper()])
                 self.assertEqual(fetch.call_args.kwargs["page_index"], page)
 
+    async def test_comment_thread_uses_root_and_page(self):
+        video = Mock(get_info=AsyncMock(return_value={"aid": 42}))
+        reply = {"rpid": 123, "member": {"uname": "reader"}, "content": {"message": "reply"}}
+        thread = Mock(get_sub_comments=AsyncMock(return_value={"replies": [reply]}))
+        with patch.object(core, "credential", return_value=None), patch.object(core.video, "Video", return_value=video), patch.object(core.comment, "Comment", return_value=thread) as ctor:
+            result = await core.comments("BV1Mb411e7re", page=2, root_id="100")
+        ctor.assert_called_once_with(42, core.comment.CommentResourceType.VIDEO, 100, credential=None)
+        thread.get_sub_comments.assert_awaited_once_with(page_index=2, page_size=20)
+        self.assertEqual(result["items"][0]["id"], "123")
+        self.assertIsNone(result["order"])
+
     def test_audio_conversion(self):
         with tempfile.TemporaryDirectory() as tmp:
             src, dst = Path(tmp) / "source.wav", Path(tmp) / "audio.wav"

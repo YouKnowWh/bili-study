@@ -20,3 +20,18 @@ codex mcp get bili-study
 ```
 
 每台设备分别注册一次。新的 Codex 会话会读取该设备的用户配置。B 站登录需在使用账号功能的设备上单独扫码。Windows 使用 DPAPI，macOS 使用当前用户的钥匙串。命令行测试使用 plugin/server.py 的 --call transcribe，参数与 MCP 相同，运行时须提供 BILI_WHISPER_MODEL 和 BILI_WHISPER_CLI（或让 whisper-cli 在 PATH 中可用）。
+
+
+## Linux
+
+在仓库根目录用 Python 3.12 创建虚拟环境、安装依赖并注册本机 MCP 服务：
+
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+codex mcp add bili-study -- "$PWD/.venv/bin/python" "$PWD/plugin/server.py"
+```
+
+Linux 使用当前用户的私有密钥文件加密保存登录状态。重用已有会话需要相同的凭证数据和密钥。注册适用于该用户的本机 Codex 环境。
+
+顶层评论返回字符串 ID 和回复数。向 `bili_comments` 传入顶层评论的 `root_id` 与 `page` 可继续读取该楼的回复；楼内顺序由平台决定。

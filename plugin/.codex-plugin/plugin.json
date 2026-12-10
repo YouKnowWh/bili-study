@@ -8,7 +8,7 @@
   "interface": {
     "displayName": "B站学习助手",
     "shortDescription": "扫码授权，读取教学字幕、消息与指定时间点画面。",
-    "longDescription": "本机运行的 B站学习插件。单独扫码登录，凭证用 Windows DPAPI 加密保存；读取消息、简介、评论、字幕及视频画面截图，辅助理解代码和电路图。",
+    "longDescription": "本机运行的 B站学习插件。单独扫码登录，凭证保存在当前用户的本机凭证存储中；读取消息、简介、顶层评论与楼中楼、字幕及视频画面截图，辅助理解代码和电路图。",
     "developerName": "Local",
     "category": "Productivity",
     "defaultPrompt": ["读取我指定的 B站作业视频字幕并逐步讲解"]

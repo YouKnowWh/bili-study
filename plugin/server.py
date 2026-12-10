@@ -24,7 +24,7 @@ async def bili_login_start() -> dict:
 
 @mcp.tool(annotations=LOGIN)
 async def bili_login_poll(login_id: str) -> dict:
-    """用户扫码后查询登录状态。只返回状态，不输出 Cookie；成功后凭证用 Windows DPAPI 加密保存。"""
+    """用户扫码后查询登录状态。只返回状态，不输出 Cookie；成功后凭证保存在当前用户的本机凭证存储中。"""
     return await core.safe_call(core.login_poll, login_id=login_id)
 
 
@@ -53,9 +53,9 @@ async def bili_subtitles(bvid: str, page: int = 1, start: float = 0, end: float 
 
 
 @mcp.tool(annotations=READ)
-async def bili_comments(bvid: str, limit: int = 20, page: int = 1, order: str = "like") -> dict:
-    """读取顶层评论。page 为 1–100，每页最多20条，like 按热门、time 按最新。"""
-    return await core.safe_call(core.comments, bvid=bvid, limit=limit, page=page, order=order)
+async def bili_comments(bvid: str, limit: int = 20, page: int = 1, order: str = "like", root_id: str | None = None) -> dict:
+    """读取顶层评论。page 为 1–100，每页最多20条，顶层支持 like 热门或 time 最新排序。传入顶层评论的 root_id 可按平台顺序分页读楼中楼。"""
+    return await core.safe_call(core.comments, bvid=bvid, limit=limit, page=page, order=order, root_id=root_id)
 
 
 @mcp.tool(annotations=READ)
