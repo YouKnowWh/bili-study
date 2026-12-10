@@ -60,7 +60,7 @@ async def bili_comments(bvid: str, limit: int = 20, page: int = 1, order: str = 
 
 @mcp.tool(annotations=READ)
 async def bili_transcribe(bvid: str, page: int = 1, language: str = "zh", offset: int = 0, limit: int = 100) -> dict:
-    """用本机 whisper.cpp 转写整段分P音轨。首次可能需要几分钟，缓存后用 next_offset 分页。"""
+    """用 OpenAI Audio API 转写整段分P音轨。首次可能需要几分钟，缓存后用 next_offset 分页。"""
     return await asr.transcribe(bvid, page, language, offset, limit)
 
 
