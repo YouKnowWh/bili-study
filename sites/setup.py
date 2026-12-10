@@ -4,6 +4,7 @@ import getpass
 import json
 import re
 import subprocess
+import shutil
 import shlex
 import sys
 import tarfile
@@ -49,6 +50,12 @@ def main():
     config.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
     atomic_write(config, json.dumps(auth).encode())
     print("Sites 发布包:", sites / "site.tar.gz")
+    if shutil.which("systemctl") and subprocess.run(
+            ["systemctl", "--user", "show-environment"], stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL).returncode == 0:
+        subprocess.run([sys.executable, str(sites / "scripts/install-client-service.py"), str(config)], check=True)
+        print("已启用当前用户的 systemd 服务。")
+        return
     print("Linux 客户端启动命令:", shlex.join([sys.executable, str(sites.parent / "plugin/site_client.py"), "--config", str(config)]))
 
 
