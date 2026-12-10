@@ -1,11 +1,10 @@
-"""Whole-part, local speech recognition. Only public tool input is a video ID."""
+"""Whole-part transcription via the OpenAI Audio API."""
 import asyncio
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
-import shutil
 import tempfile
 import wave
 
@@ -17,12 +16,8 @@ from frames import media_url_allowed
 from vault import atomic_write, state_dir
 
 
-def runtime():
-    cli = shutil.which(os.environ.get("BILI_WHISPER_CLI", "whisper-cli"))
-    model = Path(os.environ.get("BILI_WHISPER_MODEL", "")).expanduser()
-    if not cli or not model.is_file():
-        raise core.BiliError("请设置 BILI_WHISPER_CLI 和 BILI_WHISPER_MODEL，分别指向 whisper-cli 和多语言 GGML 模型。")
-    return cli, model.resolve()
+MODEL = "gpt-4o-transcribe-diarize"
+UPLOAD_LIMIT = 24_000_000
 
 
 async def download(payload, target):
@@ -59,33 +54,35 @@ def convert(source, target):
         write(resample.resample(None))
 
 
-async def recognize(cli, model, language, directory):
-    output = directory / "speech"
-    model_arg = str(model)
-    if os.name == "nt" and not model_arg.isascii():
-        try:
-            model_arg = os.path.relpath(model, directory)
-        except ValueError:
-            pass  # Different Windows drives.
-        if not model_arg.isascii():
-            model_arg = "model.bin"
-            try:
-                os.link(model, directory / model_arg)
-            except OSError:
-                await asyncio.to_thread(shutil.copyfile, model, directory / model_arg)
-    process = await asyncio.create_subprocess_exec(
-        cli, "-m", model_arg, "-f", "audio.wav", "-l", language,
-        "-oj", "-of", "speech", cwd=directory, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
-    try:
-        if await process.wait():
-            raise core.BiliError("whisper-cli 转写失败，请检查模型与运行库。")
-    finally:
-        if process.returncode is None:
-            process.kill()
-            await process.wait()
-    rows = json.loads(output.with_suffix(".json").read_text(encoding="utf-8"))["transcription"]
-    return [{"from": row["offsets"]["from"] / 1000, "to": row["offsets"]["to"] / 1000,
-             "text": row["text"].strip()} for row in rows if row["text"].strip()]
+async def request_segments(client, path, language, start):
+    fields = {"model": MODEL, "response_format": "diarized_json", "chunking_strategy": "auto"}
+    if language != "auto":
+        fields["language"] = language
+    with path.open("rb") as audio:
+        response = await client.post("https://api.openai.com/v1/audio/transcriptions",
+                                     data=fields, files={"file": (path.name, audio)})
+    if response.is_error:
+        raise core.BiliError(f"OpenAI 转写接口返回 HTTP {response.status_code}。")
+    return [{"from": start + row["start"], "to": start + row["end"], "text": row["text"].strip()}
+            for row in response.json()["segments"] if row["text"].strip()]
+
+
+async def recognize(source, language, key):
+    async with httpx.AsyncClient(headers={"Authorization": f"Bearer {key}"}, timeout=600) as client:
+        if source.stat().st_size <= UPLOAD_LIMIT:
+            return await request_segments(client, source, language, 0)
+        pcm = source.with_suffix(".wav")
+        await asyncio.to_thread(convert, source, pcm)
+        part = source.with_name("part.wav")
+        segments = []
+        with wave.open(str(pcm), "rb") as full:
+            while full.tell() < full.getnframes():
+                start = full.tell() / full.getframerate()
+                with wave.open(str(part), "wb") as chunk:
+                    chunk.setparams(full.getparams())
+                    chunk.writeframes(full.readframes(16000 * 600))
+                segments.extend(await request_segments(client, part, language, start))
+        return segments
 
 
 async def transcribe(bvid, page=1, language="zh", offset=0, limit=100):
@@ -94,7 +91,6 @@ async def transcribe(bvid, page=1, language="zh", offset=0, limit=100):
         core.slice_segments([], 0, None, offset, limit)
         if page < 1 or not re.fullmatch(r"auto|[a-z]{2,3}", language):
             raise core.BiliError("请检查分P编号和语种代码。")
-        cli, model = runtime()
         cred = core.credential()
         video = core.video.Video(bvid=bvid, credential=cred)
         parts = (await video.get_info()).get("pages") or []
@@ -102,20 +98,22 @@ async def transcribe(bvid, page=1, language="zh", offset=0, limit=100):
             raise core.BiliError("分P超出范围。")
         cid = parts[page - 1]["cid"]
         identity = getattr(cred, "dedeuserid", None)
-        key = hashlib.sha256(f"{identity}:{bvid}:{cid}:{language}:{model}:{model.stat().st_mtime_ns}".encode()).hexdigest()
+        key = hashlib.sha256(f"{identity}:{bvid}:{cid}:{language}:openai:{MODEL}".encode()).hexdigest()
         root = state_dir() / "asr"
         root.mkdir(mode=0o700, exist_ok=True)
         cache = root / (key + ".json")
         if cache.exists():
             segments = json.loads(cache.read_text(encoding="utf-8"))
         else:
+            api_key = os.environ.get("OPENAI_API_KEY")
+            if not api_key:
+                raise core.BiliError("请在执行端配置 OpenAI API 凭据 OPENAI_API_KEY。")
             with tempfile.TemporaryDirectory(dir=root) as tmp:
                 directory = Path(tmp)
                 await download(await video.get_download_url(cid=cid), directory / "audio.m4a")
-                await asyncio.to_thread(convert, directory / "audio.m4a", directory / "audio.wav")
-                segments = await recognize(cli, model, language, directory)
+                segments = await recognize(directory / "audio.m4a", language, api_key)
             atomic_write(cache, json.dumps(segments, ensure_ascii=False).encode("utf-8"))
-        return {"status": "ok", "source": "whisper.cpp", "model": model.name, "bvid": bvid,
+        return {"status": "ok", "source": "openai", "model": MODEL, "bvid": bvid,
                 "page": page, "language": language, **core.slice_segments(segments, 0, None, offset, limit)}
     except core.BiliError as exc:
         return {"error": str(exc)}
