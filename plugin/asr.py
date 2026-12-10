@@ -61,9 +61,21 @@ def convert(source, target):
 
 async def recognize(cli, model, language, directory):
     output = directory / "speech"
+    model_arg = str(model)
+    if os.name == "nt" and not model_arg.isascii():
+        try:
+            model_arg = os.path.relpath(model, directory)
+        except ValueError:
+            pass  # Different Windows drives.
+        if not model_arg.isascii():
+            model_arg = "model.bin"
+            try:
+                os.link(model, directory / model_arg)
+            except OSError:
+                await asyncio.to_thread(shutil.copyfile, model, directory / model_arg)
     process = await asyncio.create_subprocess_exec(
-        cli, "-m", str(model), "-f", str(directory / "audio.wav"), "-l", language,
-        "-oj", "-of", str(output), stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+        cli, "-m", model_arg, "-f", "audio.wav", "-l", language,
+        "-oj", "-of", "speech", cwd=directory, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
     try:
         if await process.wait():
             raise core.BiliError("whisper-cli 转写失败，请检查模型与运行库。")
