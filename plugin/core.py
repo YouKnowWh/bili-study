@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 import httpx
 from bilibili_api import Credential, comment, search, session, video, request_settings, request_log
 from bilibili_api.utils.aid_bvid_transformer import aid2bvid
-from vault import atomic_write, load_private, save_private, state_dir
+from vault import atomic_write, clear_private, load_private, save_private, state_dir
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36"
 HEADERS = {"User-Agent": UA, "Referer": "https://www.bilibili.com/"}
@@ -108,7 +108,7 @@ async def login_start():
     qrcode.make(qr_url).save(png)
     save_private("pending.dpapi", pending)
     return {"state": "waiting", "login_id": sid, "qr_image": str(png), "expires_seconds": 180,
-            "message": "请用指定的另一个 B站账号扫码并在手机确认。凭证只保存在本机当前 Windows 用户下。"}
+            "message": "请用指定的 B站账号扫码并在手机确认。凭证保存在本机当前用户下。"}
 
 
 async def login_poll(login_id):
@@ -131,7 +131,7 @@ async def login_poll(login_id):
         except (httpx.HTTPError, BiliError):
             pass
     save_private("credential.dpapi", creds)
-    (state_dir() / "pending.dpapi").unlink(missing_ok=True)
+    clear_private("pending.dpapi")
     # Never return Set-Cookie, the cross-domain URL, or other secrets.
     return {"state": "ok", "message": "扫码登录完成，凭证已加密保存在本机。"}
 
@@ -244,15 +244,18 @@ async def subtitles(bvid, page=1, start=0.0, end=None, offset=0, limit=100, lang
     return result
 
 
-async def comments(bvid, limit=20):
+async def comments(bvid, limit=20, page=1, order="like"):
     if not 1 <= limit <= 20:
         raise BiliError("limit 必须为 1–20。")
+    if not 1 <= page <= 100 or order not in ("like", "time"):
+        raise BiliError("page 必须为 1–100，order 为 like 或 time。")
     bvid = normalize_bvid(bvid)
-    cred = credential()
+    cred = credential(required=page > 1)
     v = video.Video(bvid=bvid, credential=cred)
     info = await v.get_info()
-    raw = await comment.get_comments(oid=info["aid"], type_=comment.CommentResourceType.VIDEO, page_index=1, order=comment.OrderType.LIKE, credential=cred)
-    return {"bvid": bvid, "items": [{"author": (r.get("member") or {}).get("uname"),
+    raw = await comment.get_comments(oid=info["aid"], type_=comment.CommentResourceType.VIDEO,
+                                     page_index=page, order=comment.OrderType[order.upper()], credential=cred)
+    return {"bvid": bvid, "page": page, "order": order, "items": [{"author": (r.get("member") or {}).get("uname"),
              "content": (r.get("content") or {}).get("message"), "likes": r.get("like")} for r in (raw.get("replies") or [])[:limit]], "note": DISCLAIMER}
 
 

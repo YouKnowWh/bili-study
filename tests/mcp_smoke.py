@@ -11,13 +11,14 @@ from mcp.client.stdio import stdio_client
 async def main():
     root = Path(__file__).resolve().parents[1]
     with tempfile.TemporaryDirectory() as tmp:
-        params = StdioServerParameters(command=str(root / ".venv/Scripts/python.exe"), args=[str(root / "plugin/server.py")], env={**os.environ, "BILI_STUDY_DATA": tmp, "PYTHONUTF8": "1"})
+        import sys
+        params = StdioServerParameters(command=sys.executable, args=[str(root / "plugin/server.py")], env={**os.environ, "BILI_STUDY_DATA": tmp, "PYTHONUTF8": "1"})
         async with stdio_client(params) as (reader, writer):
             async with ClientSession(reader, writer) as s:
                 await s.initialize()
                 listed = await s.list_tools()
                 names = {t.name for t in listed.tools}
-                assert names == {"bili_login_start", "bili_login_poll", "bili_whoami", "bili_mentions", "bili_video_info", "bili_subtitles", "bili_comments", "bili_search", "bili_video_frame"}, names
+                assert names == {"bili_login_start", "bili_login_poll", "bili_whoami", "bili_mentions", "bili_video_info", "bili_subtitles", "bili_comments", "bili_search", "bili_video_frame", "bili_transcribe"}, names
                 for t in listed.tools:
                     assert t.annotations.destructiveHint is False
                 result = await s.call_tool("bili_whoami", {})
@@ -27,7 +28,7 @@ async def main():
                 blocked = await s.call_tool("bili_mentions", {})
                 payload = blocked.structuredContent or json.loads(blocked.content[0].text)
                 assert "error" in payload
-                print("MCP handshake passed; 9 tools; no posting tools; login gate passed.")
+                print("MCP handshake passed; 10 tools; login gate passed.")
 
 
 asyncio.run(main())

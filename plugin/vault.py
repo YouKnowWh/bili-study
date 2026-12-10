@@ -2,6 +2,7 @@
 import ctypes
 import json
 import os
+import sys
 import uuid
 from ctypes import wintypes
 from pathlib import Path
@@ -50,11 +51,27 @@ def _crypt(data, decrypt=False):
 
 
 def save_private(name, value):
+    if sys.platform == "darwin":
+        from keyring.backends.macOS import Keyring
+        Keyring().set_password(str(state_dir().resolve()), name, json.dumps(value))
+        return
     atomic_write(state_dir() / name, _crypt(json.dumps(value).encode("utf-8")))
 
 
 def load_private(name):
+    if sys.platform == "darwin":
+        from keyring.backends.macOS import Keyring
+        value = Keyring().get_password(str(state_dir().resolve()), name)
+        return json.loads(value) if value else None
     p = state_dir() / name
     if not p.exists():
         return None
     return json.loads(_crypt(p.read_bytes(), decrypt=True))
+
+
+def clear_private(name):
+    if sys.platform == "darwin":
+        from keyring.backends.macOS import Keyring
+        Keyring().delete_password(str(state_dir().resolve()), name)
+    else:
+        (state_dir() / name).unlink(missing_ok=True)
