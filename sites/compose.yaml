@@ -1,0 +1,32 @@
+services:
+  client:
+    build:
+      context: ..
+      dockerfile: sites/Dockerfile
+      secrets: [ca]
+    restart: unless-stopped
+    init: true
+    user: "${BILI_CLIENT_USER:-1000:1000}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:mode=1777
+    environment:
+      SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
+      REQUESTS_CA_BUNDLE: /etc/ssl/certs/ca-certificates.crt
+    volumes:
+      - type: bind
+        source: ${BILI_CLIENT_CONFIG:?Set BILI_CLIENT_CONFIG to the absolute client JSON path}
+        target: /config/client.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - /etc/ssl/certs/ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro
+    logging:
+      options:
+        max-size: 2m
+        max-file: "2"
+secrets:
+  ca:
+    file: /etc/ssl/certs/ca-certificates.crt

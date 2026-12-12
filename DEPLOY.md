@@ -23,3 +23,16 @@
 构建清单声明 R2 绑定 BUCKET 和 MCP 能力。在同一服务端项目设置中维护变量，构建包只含 Worker 和清单。每个使用者部署到自己的私有项目并授权自己的 B 站账号。旧百炼接口会向百炼提交音频并使用其额度；独立语音转写插件使用本地模型，单独维护。
 
 平台字幕和语音识别分别报告来源。可在项目指令约定：优先获取平台字幕；确认该分 P 没有字幕且当前聊天可调用独立语音转写时，识别同一分 P。出现接口错误时保留实际错误。下载音轨被 CDN 拒绝时，即使成功读取详情或平台字幕，也无法由这次请求生成音频转写。
+
+## Docker 自动恢复
+
+对于没有 systemd 用户服务、但 Docker 随宿主启动的 Linux，可用以下命令接管已配置的客户端。先停掉同一项目的旧轮询进程，每个项目运行一份客户端。需要 Docker Compose v2、BuildKit 和系统 CA 文件 /etc/ssl/certs/ca-certificates.crt。
+
+```bash
+export BILI_CLIENT_CONFIG="$HOME/.config/bili-study/项目ID.json"
+export BILI_CLIENT_USER="$(id -u):$(id -g)"
+docker compose -p bili-study -f sites/compose.yaml up -d --build
+docker compose -p bili-study -f sites/compose.yaml ps
+```
+
+BILI_CLIENT_USER 应与容器内看到的配置文件属主一致。采用默认 UID 映射的 rootless Docker 可能需要 0:0。配置以只读文件挂载。轮换配置后追加 --force-recreate 重新执行 up。Docker 保留容器和配置时，unless-stopped 策略会在进程退出或 Docker 重启后恢复客户端。手动停止、环境休眠或容器存储被清空时需要恢复宿主或再次运行上面的部署命令。

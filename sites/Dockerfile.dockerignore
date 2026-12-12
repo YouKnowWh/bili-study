@@ -1,0 +1,5 @@
+**
+!requirements.txt
+!plugin/
+plugin/*
+!plugin/*.py
