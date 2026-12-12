@@ -12,20 +12,25 @@ import os
 import httpx
 import core
 import site_asr
+import frames
+from pathlib import Path
 from share_link import resolve
 
 from site_config import site_origin
 TOOLS = {
+    'bili_video_frame': (frames.video_frame, {'bvid', 'seconds', 'page', 'max_width'}),
+    'bili_search': (core.search_videos, {'keyword', 'page'}),
+    'bili_whoami': (core.whoami, set()),
+    'bili_mentions': (core.mentions, {'limit'}),
     'bili_transcribe': (site_asr.transcribe, {'bvid','page','language','offset','limit'}),
     'bili_video_info': (core.video_info, {'bvid'}),
-    'bili_subtitles': (core.subtitles, {'bvid', 'page', 'limit', 'offset', 'language'}),
-    'bili_comments': (core.comments, {'bvid', 'page', 'order', 'root_id'}),
+    'bili_subtitles': (core.subtitles, {'bvid', 'page', 'limit', 'offset', 'language', 'start', 'end'}),
+    'bili_comments': (core.comments, {'bvid', 'page', 'order', 'root_id', 'limit'}),
 }
 
 
 async def main():
     if len(sys.argv) == 3 and sys.argv[1] == '--config':
-        from pathlib import Path
         auth = json.loads(Path(sys.argv[2]).read_text())
         os.environ['BILI_SITE_URL'] = auth['url']
     else:
@@ -80,14 +85,20 @@ async def read_job():
     if not job['args'].keys() <= allowed:
         raise ValueError('Unknown argument')
     args = dict(job['args'])
-    args['bvid'], linked_page = await resolve(args['bvid'])
-    if fn in (core.subtitles,site_asr.transcribe):
-        args.setdefault('page',linked_page)
+    if fn is core.whoami:
+        return who
+    if 'bvid' in allowed:
+        args['bvid'], linked_page = await resolve(args['bvid'])
+        if fn in (core.subtitles, site_asr.transcribe, frames.video_frame):
+            args.setdefault('page', linked_page)
     if fn is site_asr.transcribe:
         args['audio_headers'] = audio_headers
     data = await fn(**args)
     data.pop('cached_file', None)
-    if fn is core.video_info:
+    if fn is frames.video_frame:
+        png = Path(data.pop('image_path')).read_bytes()
+        data['frame_png'] = base64.b64encode(png).decode('ascii')
+    elif fn is core.video_info:
         data['uploader'] = data['author']
     elif fn is core.subtitles:
         data['total'] = data.get('total_segments')

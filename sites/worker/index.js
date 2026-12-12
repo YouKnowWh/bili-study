@@ -5,9 +5,13 @@ const pageArg = {type:'integer',minimum:1};
 function define(name,description,properties,required) {
   definitions.push({name,description,inputSchema:{type:'object',properties,required,additionalProperties:false}});
 }
+define('bili_video_frame','按分 P 和秒数获取实际画面，返回 PNG 和实际时间',{bvid:videoInput,page:pageArg,seconds:{type:'number',minimum:0},max_width:{type:'integer',minimum:640,maximum:1920}},['bvid','seconds']);
+define('bili_search','搜索 B 站视频',{keyword:{type:'string',minLength:1,maxLength:200},page:{type:'integer',minimum:1,maximum:20}},['keyword']);
+define('bili_whoami','查看已授权的 B 站账号登录状态',{},[]);
+define('bili_mentions','按用户要求读取该账号的 @我的 消息',{limit:{type:'integer',minimum:1,maximum:50}},[]);
 define('bili_video_info','读取视频详情和分 P 列表',{bvid:videoInput},['bvid']);
-define('bili_subtitles','读取平台字幕；输入以「转写 」开头时独立识别音轨，按 next_offset 翻页',{bvid:videoInput,page:pageArg,language:str,offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:150}},['bvid']);
-define('bili_comments','按页读取顶层评论；传入顶层评论的 root_id 可分页读取楼中楼',{bvid:videoInput,page:pageArg,order:{enum:['like','time']},root_id:{type:'string',pattern:'^[1-9][0-9]{0,19}$'}},['bvid']);
+define('bili_subtitles','读取平台字幕；输入以「转写 」开头时独立识别音轨，按 next_offset 翻页',{bvid:videoInput,page:pageArg,start:{type:'number',minimum:0},end:{type:'number',minimum:0},language:str,offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:150}},['bvid']);
+define('bili_comments','按页读取顶层评论；传入顶层评论的 root_id 可分页读取楼中楼',{bvid:videoInput,page:pageArg,limit:{type:'integer',minimum:1,maximum:20},order:{enum:['like','time']},root_id:{type:'string',pattern:'^[1-9][0-9]{0,19}$'}},['bvid']);
 define('bili_transcribe','从分 P 音轨独立转写；processing 时稍后重复调用，成功后按 next_offset 翻页',{bvid:videoInput,page:pageArg,language:str,offset:{type:'integer',minimum:0},limit:{type:'integer',minimum:1,maximum:150}},['bvid']);
 export default {async fetch(req, env) {
   const path=new URL(req.url).pathname;
@@ -23,7 +27,16 @@ export default {async fetch(req, env) {
   if(msg.method?.startsWith('notifications/'))return new Response(null,{status:202});
   if(msg.method==='tools/list')return reply({tools:definitions});
   if(msg.method==='tools/call'&&definitions.some(d=>d.name===msg.params?.name)){
-    try {const result=await dispatch(env, msg.params);return reply({content:[{type:'text',text:JSON.stringify(result)}]});}
+    try {
+      const result = await dispatch(env, msg.params);
+      const content = [];
+      if (msg.params.name === 'bili_video_frame' && result.frame_png) {
+        content.push({type:'image', mimeType:'image/png', data:result.frame_png});
+        delete result.frame_png;
+      }
+      content.unshift({type:'text',text:JSON.stringify(result)});
+      return reply({content});
+    }
     catch(e){return reply({isError:true,content:[{type:'text',text:String(e.message)}]});}
   }
   return Response.json({jsonrpc:'2.0',id:msg.id??null,error:{code:-32601,message:'Unknown method or tool'}});
